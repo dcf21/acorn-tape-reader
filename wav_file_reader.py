@@ -4,7 +4,7 @@
 # The Python script in this file provides a utility class for extracting files
 # from WAV recordings containing the audio of tapes recorded by 8-bit computers.
 #
-# Copyright (C) 2022-2025 Dominic Ford <https://dcford.org.uk/>
+# Copyright (C) 2022-2026 Dominic Ford <https://dcford.org.uk/>
 #
 # This code is free software; you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
@@ -41,7 +41,7 @@ class WavFileReader:
     wave-form peaks from the audio. This list can then be analysed to extract the binary bits encoded on the tape.
     """
 
-    def __init__(self, input_filename: str, min_wave_amplitude_fraction: float = 0.05):
+    def __init__(self, input_filename: str, min_wave_amplitude_fraction: float = 0.05) -> None:
         """
         Utility class to read WAV audio streams of old 8-bit computer tapes, and extract a list of zero-crossings or
         wave-form peaks from the audio.
@@ -131,6 +131,18 @@ class WavFileReader:
         """
 
         def butter_highpass(cutoff: float, fs: float, order: int = 5) -> Tuple[np.ndarray, np.ndarray]:
+            """
+            Design a Butterworth high-pass filter.
+
+            :param cutoff:
+                The frequency of the filter cut-off / Hertz
+            :param fs:
+                The sampling frequency of the data to be filtered / Hertz
+            :param order:
+                The order of the filter
+            :return:
+                Tuple of the numerator (b) and denominator (a) polynomials of the filter
+            """
             nyq: float = 0.5 * fs
             normal_cutoff: float = cutoff / nyq
             a: np.ndarray
@@ -139,6 +151,20 @@ class WavFileReader:
             return b, a
 
         def butter_highpass_filter(data: np.ndarray, cutoff: float, fs: float, order: int = 5) -> np.ndarray:
+            """
+            Apply a Butterworth high-pass filter to some data, without introducing any phase shift.
+
+            :param data:
+                The data to be filtered
+            :param cutoff:
+                The frequency of the filter cut-off / Hertz
+            :param fs:
+                The sampling frequency of the data / Hertz
+            :param order:
+                The order of the filter
+            :return:
+                The filtered data
+            """
             a: np.ndarray
             b: np.ndarray
             b, a = butter_highpass(cutoff=cutoff, fs=fs, order=order)
@@ -173,7 +199,7 @@ class WavFileReader:
         """
 
         # Check that we are within the bounds of the input data
-        if self.position < 0 or self.position >= len(self.wav_data):
+        if (self.position < 0) or (self.position >= len(self.wav_data)):
             return None
 
         # Fetch a single frame from the wav file

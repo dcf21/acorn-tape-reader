@@ -3,7 +3,7 @@
 #
 # The Python script in this file produces UEF representations of Acorn tapes.
 #
-# Copyright (C) 2022-2025 Dominic Ford <https://dcford.org.uk/>
+# Copyright (C) 2022-2026 Dominic Ford <https://dcford.org.uk/>
 #
 # This code is free software; you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
@@ -28,7 +28,7 @@ class UefFileBuilder:
     Class to compile and write UEF files used by Acorn emulators such as BeebEm and JSBeeb.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         """
         Class to compile and write UEF files used by Acorn emulators such as BeebEm and JSBeeb.
         """
@@ -53,7 +53,7 @@ class UefFileBuilder:
         """
         Write UEF file to disk.
 
-        :param:
+        :param filename:
             Filename for output UEF file.
         :return:
             None

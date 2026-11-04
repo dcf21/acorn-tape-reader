@@ -7,7 +7,7 @@
 # Micro, Acorn Electron and BBC Master computers. It can also produce
 # UEF tape images for use in emulators such as BeebEm or JSBeeb.
 #
-# Copyright (C) 2022-2025 Dominic Ford <https://dcford.org.uk/>
+# Copyright (C) 2022-2026 Dominic Ford <https://dcford.org.uk/>
 #
 # This code is free software; you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
@@ -75,7 +75,7 @@ class WavAcornFileSearch:
     Class to extract files from WAV recordings of tapes saved by 8-bit Acorn computers (e.g. the BBC Micro).
     """
 
-    def __init__(self, input_filename: Optional[str], relative_speed: float):
+    def __init__(self, input_filename: Optional[str], relative_speed: float) -> None:
         """
         Extract files from WAV recordings of tapes saved by 8-bit Acorn computers (e.g. the BBC Micro).
 
@@ -246,6 +246,9 @@ class WavAcornFileSearch:
         chain the signal has traversed, which can introduce phase shifts. To maximise the number of files
         recovered, it is best to try all possibilities in turn.
 
+        :param phase:
+            The phase position in the wave cycle, in degrees, at which to measure the start of each cycle. Must be
+            one of the values in <self.all_phases>.
         :return:
             Tuple containing [List of file objects, List of data blocks]
         """
@@ -710,7 +713,14 @@ class WavAcornFileSearch:
 
         # At the end of reading each file, check through the blocks we found and write a status message about
         # whether the file was read successfully, and in its entirety
-        def populate_current_file_status_message():
+        def populate_current_file_status_message() -> None:
+            """
+            Write a status message into <current_file_info> describing whether the file was read successfully, and in
+            its entirety, and set its <is_ok> quality-control flag.
+
+            :return:
+                None
+            """
             if current_file_info['filename'] is not None:
                 # Bit 7 of the "block flag" byte should be set in the header of the final block of a file
                 final_block_flag: int = current_file_info['final_block']['block_flag'] & 0x80
@@ -996,8 +1006,7 @@ if __name__ == "__main__":
                         stream=sys.stdout,
                         format='[%(asctime)s] %(levelname)s:%(filename)s:%(message)s',
                         datefmt='%d/%m/%Y %H:%M:%S')
-    logger = logging.getLogger(__name__)
-    # logger.debug(__doc__.strip())
+    # logging.debug(__doc__.strip())
 
     # Open input audio file
     processor: WavAcornFileSearch = WavAcornFileSearch(input_filename=args.input_filename,
