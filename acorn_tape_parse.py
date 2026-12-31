@@ -4,10 +4,10 @@
 #
 # This Python script extracts binary files from WAV recordings of audio
 # cassette tapes recorded by 8-bit Acorn computers, including the BBC
-# Micro, Acorn Electron and BBC Master computers. It can also produce
-# UEF tape images for use in emulators such as BeebEm or JSBeeb.
+# Micro, Acorn Electron, BBC Master and Acorn Atom computers. It can also
+# produce UEF tape images for use in emulators such as BeebEm or JSBeeb.
 #
-# Copyright (C) 2022-2026 Dominic Ford <https://dcford.org.uk/>
+# Copyright (C) 2022-2027 Dominic Ford <https://dcford.org.uk/>
 #
 # This code is free software; you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
@@ -23,8 +23,8 @@
 
 """
 This Python script extracts binary files from WAV recordings of audio cassette tapes recorded by 8-bit Acorn
-computers, including the BBC Micro, Acorn Electron and BBC Master computers. It can also produce UEF tape images for
-use in emulators such as BeebEm or JSBeeb.
+computers, including the BBC Micro, Acorn Electron, BBC Master and Acorn Atom computers. It can also produce UEF tape
+images for use in emulators such as BeebEm, JSBeeb or Atomulator.
 
 This script was used by the author to recover all the Acorn tapes archived on the website
 <https://files.dcford.org.uk/>.
@@ -40,16 +40,17 @@ Usage:
 is recommended, and the best channel will automatically be selected -- very often one channel is (much) less noisy
 than the other.
 
-* This script currently assumes 1200 baud, as used by almost all software. It would probably be simple to add support
-for the BBC Micro's 300 baud setting, but the author has no suitable test data.
+* By default, this script assumes the tape was recorded by a BBC Micro at 1200 baud, as used by almost all software. Use
+the switch <--machine atom> to read Acorn Atom tapes, which use 300 baud and a different header format.
 
-* This script does not currently support Acorn Atom tapes (which use a different header format). It would probably be
-simple to adapt it to do so, but the author has no suitable test data.
+* The BBC Micro also had a rarely-used 300 baud setting, which can be selected with the switch <--baud-rate 300>. This
+combines the 300 baud decoder used for Atom tapes with the BBC Micro's header format. The author has no recordings of
+such tapes, and so this combination has only been tested on synthetic data.
 
 References:
 
 The author used the following webpages to figure out how to decode the waveform on Acorn tapes:
-https://beebwiki.mdfs.net/Acorn_cassette_format
+https://beebwiki.mdfs.net/Acorn_cassette_format (which also describes the format used by the Acorn Atom)
 
 CRC checksum calculation: https://beebwiki.mdfs.net/CRC-16
 """
@@ -60,14 +61,15 @@ import itertools
 import logging
 import os
 import re
-import sys
 
-from operator import itemgetter
 from typing import Callable, Dict, List, Optional, Tuple
 
 from constants import ascii
+from tape_parse_utilities import config_indicator, merge_recovered_items
 from uef_file_builder import UefFileBuilder
 from wav_file_reader import WavFileReader
+
+from archive_helpers.logging_config import configure_logging
 
 
 class WavAcornFileSearch:
@@ -75,7 +77,8 @@ class WavAcornFileSearch:
     Class to extract files from WAV recordings of tapes saved by 8-bit Acorn computers (e.g. the BBC Micro).
     """
 
-    def __init__(self, input_filename: Optional[str], relative_speed: float) -> None:
+    def __init__(self, input_filename: Optional[str], relative_speed: float,
+                 machine: str = 'bbc', baud_rate: Optional[int] = None) -> None:
         """
         Extract files from WAV recordings of tapes saved by 8-bit Acorn computers (e.g. the BBC Micro).
 
@@ -83,11 +86,21 @@ class WavAcornFileSearch:
             Filename of the wav file to process
         :param relative_speed:
             Assume tape runs at a given fraction of normal speed (0.95 speeds up tape by 5%)
+        :param machine:
+            The machine that the tape is targeted for, which determines the format of the block headers. Options: bbc
+            (also used by the Acorn Electron and BBC Master), atom.
+        :param baud_rate:
+            The baud rate of the tape, either 300 or 1200. By default, use the normal baud rate for <machine>.
         :return:
         """
 
         # Input settings
         self.input_filename: Optional[str] = input_filename
+        self.machine: str = machine
+        self.baud_rate: int = baud_rate if baud_rate is not None else (300 if machine == 'atom' else 1200)
+
+        assert self.machine in ('bbc', 'atom'), "Unknown machine <{}>".format(self.machine)
+        assert self.baud_rate in (300, 1200), "Unsupported baud rate <{}>".format(self.baud_rate)
 
         # Open wav file
         self.wav_file: WavFileReader = WavFileReader(input_filename=self.input_filename,
@@ -143,98 +156,15 @@ class WavAcornFileSearch:
             files_recovered_by_config[config_id] = x[0]
             blocks_recovered_by_config[config_id] = x[1]
 
-        # Add up the total number of bytes recovered with each configuration
-        bytes_by_config: Dict[int, int] = {}
-        for config_id in range(len(self.all_configs)):
-            bytes_recovered: int = 0
-            for file in files_recovered_by_config[config_id]:
-                bytes_recovered += file['byte_count_without_error']
-            bytes_by_config[config_id] = bytes_recovered
-
         # Merge the file lists we recovered with each configuration
-        sorted_config_ids: List[Tuple[int, int]] = sorted(bytes_by_config.items(), key=itemgetter(1), reverse=True)
+        merged_file_list: List[dict]
+        best_config_id: int
+        merged_file_list, best_config_id = merge_recovered_items(
+            items_by_config=files_recovered_by_config, qc_key='is_ok', timing_margin=0.25,
+            end_time=lambda item: item['final_block']['block_end_time'], name_key='filename')
 
         # Store the best list of data blocks - which we may use later to generate a UEF file using <self.write_uef_file>
-        best_config_id: int = sorted_config_ids[0][0]
         self.best_block_list = blocks_recovered_by_config[best_config_id]
-
-        # Build a merged list of all the files we recovered with each configuration
-        merged_file_list: List[dict] = []
-
-        # maximum allowed mismatch between time position of a file seen at different phases (sec)
-        timing_margin: float = 0.25
-
-        # Loop over all configurations
-        config_id: int
-        file: dict
-        for config_id in [item[0] for item in sorted_config_ids]:
-            # Loop over all files recovered with each configuration
-            for file in files_recovered_by_config[config_id]:
-                # Reject items where we didn't even successfully recover the filename
-                if file['filename'] is None:
-                    continue
-                # Fetch the start and end time of the file on the tape
-                time_start: float = file['start_time']
-                time_end: float = file['final_block']['block_end_time']
-
-                # Check if the file has already been recovered at a previous config setting
-                file_matches_index: Optional[int] = None
-                action: Optional[str] = None
-                existing_file_index: int
-                existing_file: dict
-                for existing_file_index, existing_file in enumerate(merged_file_list):
-                    # ... to match, the filename must be the same
-                    if existing_file['filename'] != file['filename']:
-                        continue
-                    # ... to match, the end time of the new file can't be before the start of the old file
-                    if time_end < existing_file['start_time'] - timing_margin:
-                        continue
-                    # ... to match, the start time of the new file can't be after the end of the old file
-                    if time_start > existing_file['final_block']['block_end_time'] + timing_margin:
-                        continue
-
-                    # We have a match
-                    file_matches_index = existing_file_index
-
-                    # If this file failed to load successfully, and the previous instance was OK, reject the new file
-                    if existing_file['is_ok'] > file['is_ok']:
-                        action = None
-                        break
-
-                    # If this file loaded successfully, and the previous instance didn't, replace previous instance
-                    if file['is_ok'] > existing_file['is_ok']:
-                        action = "replace"
-                        break
-
-                    # If this file recovered more bytes than the previous instance, replace previous instance
-                    if file['byte_count_without_error'] >= existing_file['byte_count_without_error']:
-                        action = "replace append"
-                        break
-
-                    # If this file was equally as good as the previous attempt to load it, simply increment the display
-                    # of which phases it was loaded at
-                    action = "append"
-                    break
-
-                # We have found a new file
-                if file_matches_index is None:
-                    file['config_ids'] = [config_id]
-                    merged_file_list.append(file)
-                # We have found a better version of an existing file
-                elif action == "replace":
-                    file['config_ids'] = [config_id]
-                    merged_file_list[file_matches_index] = file
-                # We have found an equally good version of an existing file; update list of phases where we found it
-                elif action == "append":
-                    merged_file_list[file_matches_index]['config_ids'].append(config_id)
-                # We have found a better version of an existing file, but it still didn't fully load properly
-                elif action == "replace append":
-                    config_ids = merged_file_list[file_matches_index]['config_ids'] + [config_id]
-                    file['config_ids'] = config_ids
-                    merged_file_list[file_matches_index] = file
-
-        # Sort the list of the files we found by start time, to create chronological index of the tape
-        merged_file_list.sort(key=itemgetter('start_time'))
 
         # Return a list of all the file objects we recovered
         return merged_file_list
@@ -258,16 +188,8 @@ class WavAcornFileSearch:
 
         # Fetch a list of wave cycles in the wav audio stream, measuring the start of each cycle at one of four
         # phase positions
-        if phase == 0:
-            wave_cycle_times = self.wav_file.fetch_zero_crossing_times(invert_wave=False)
-        elif phase == 180:
-            wave_cycle_times = self.wav_file.fetch_zero_crossing_times(invert_wave=True)
-        elif phase == 90:
-            wave_cycle_times = self.wav_file.fetch_wave_peak_times(bracket_window=int(self.header_period_cycles),
-                                                                   invert_wave=False)
-        else:
-            wave_cycle_times = self.wav_file.fetch_wave_peak_times(bracket_window=int(self.header_period_cycles),
-                                                                   invert_wave=True)
+        wave_cycle_times: List[float] = self.wav_file.fetch_wave_cycle_times(
+            phase=phase, bracket_window=int(self.header_period_cycles))
 
         # Make a list of pulse times and lengths
         # A pulse is defined as the time interval spanned by a single wave cycle
@@ -277,15 +199,24 @@ class WavAcornFileSearch:
         categorised_pulse_list: List[dict] = self._categorise_pulse_list(pulse_list=pulse_list)
 
         # Extract bits from stream of pulses
-        # Ones are represented by two cycles at 2400 Hz; zeros are a single 1200 Hz cycle
-        bit_list: List[dict] = self._parse_pulse_list(pulse_list=categorised_pulse_list)
+        bit_list: List[dict]
+        if self.baud_rate == 1200:
+            # Ones are represented by two cycles at 2400 Hz; zeros are a single 1200 Hz cycle
+            bit_list = self._parse_pulse_list(pulse_list=categorised_pulse_list)
+        else:
+            # Ones are represented by eight cycles at 2400 Hz; zeros are four cycles at 1200 Hz
+            bit_list = self._parse_pulse_list_300_baud(pulse_list=categorised_pulse_list)
 
         # Extract bytes from stream of bits
         # Each byte comprises 10 bits: 0xxxxxxxx1
         byte_list: List[List[dict]] = self._parse_bit_list(bit_list=bit_list)
 
         # Extract data blocks (header plus up to 256 bytes) from streams of bytes
-        block_list: List[dict] = self._create_block_list(byte_list=byte_list)
+        block_list: List[dict]
+        if self.machine == 'atom':
+            block_list = self._create_block_list_atom(byte_list=byte_list)
+        else:
+            block_list = self._create_block_list(byte_list=byte_list)
 
         # Display a summary of all the blocks of data we found on the tape
         # self._summarise_blocks(block_list=block_list)
@@ -438,6 +369,97 @@ class WavAcornFileSearch:
         # Output list of the bits we found
         return bit_list
 
+    def _parse_pulse_list_300_baud(self, pulse_list: List[dict]) -> List[dict]:
+        """
+        Turn a list of categorised pulses (i.e. wave cycles) into a stream of data bits, for tapes recorded at 300 baud.
+
+        Zeros are encoded by four 1200 Hz wave cycles. Ones are encoded by eight 2400 Hz wave cycles. We count how many
+        cycles of the same type we find in a row, and divide by four or eight to work out how many bits they represent.
+
+        :param pulse_list:
+            List of pulses to parse
+        :return:
+            A dictionary describing a stream of bits
+        """
+
+        # The number of wave cycles which encode each type of bit
+        cycles_per_bit: Dict[str, int] = {'0': 4, '1': 8}
+
+        # The nominal duration of each type of wave cycle / sec
+        cycle_length: Dict[str, float] = {'0': 2 / self.header_frequency, '1': 1 / self.header_frequency}
+
+        # Do not output more than this number of identical bits in a row. Longer sequences are header tones, as they
+        # never arise in real data, where all bytes are prefixed with a zero and suffixed with a one.
+        max_sequence: int = 20
+
+        # Build a list of runs of consecutive wave cycles of the same type
+        run_list: List[dict] = []
+
+        def add_to_run(run_type: str, cycles: float, start_time: float, end_time: float) -> None:
+            """
+            Add some wave cycles to the end of <run_list>, extending the last run if the cycles are of the same type.
+
+            :param run_type:
+                The type of the cycles - either '0', '1' or '?'
+            :param cycles:
+                The number of cycles to add
+            :param start_time:
+                The start time of the cycles / sec
+            :param end_time:
+                The end time of the cycles / sec
+            :return:
+                None
+            """
+            # If a very short run is sandwiched between two runs of another type, it is a glitch. Merge all three runs.
+            if len(run_list) > 1 and run_list[-2]['type'] == run_type and run_type in cycles_per_bit:
+                glitch: dict = run_list[-1]
+                if glitch['cycles'] < cycles_per_bit.get(glitch['type'], 6) / 2:
+                    run_list.pop()
+                    run_list[-1]['cycles'] += (glitch['end_time'] - glitch['time']) / cycle_length[run_type]
+
+            # Start a new run, if necessary
+            if len(run_list) == 0 or run_list[-1]['type'] != run_type:
+                run_list.append({'type': run_type, 'cycles': 0, 'time': start_time, 'end_time': end_time})
+
+            run_list[-1]['cycles'] += cycles
+            run_list[-1]['end_time'] = end_time
+
+        # An intermediate-length cycle arises when the frequency shifts mid-cycle. We assign half to each frequency.
+        half_cycle_pending: float = 0
+
+        item: dict
+        for item in pulse_list:
+            pulse_end_time: float = item['time'] + item['length_sec']
+            if item['type'] == 'i':
+                if len(run_list) > 0:
+                    run_list[-1]['cycles'] += 0.5
+                    run_list[-1]['end_time'] = pulse_end_time
+                half_cycle_pending = 0.5
+            else:
+                add_to_run(run_type=item['type'], cycles=1 + half_cycle_pending,
+                           start_time=item['time'], end_time=pulse_end_time)
+                half_cycle_pending = 0
+
+        # Convert runs of wave cycles into bits
+        bit_list: List[dict] = []
+        run: dict
+        for run in run_list:
+            bit_count: int = 1
+            if run['type'] in cycles_per_bit:
+                bit_count = round(run['cycles'] / cycles_per_bit[run['type']])
+            bit_duration: float = (run['end_time'] - run['time']) / max(bit_count, 1)
+
+            # If this is a header tone, only output the bits at the end of it
+            index: int
+            for index in range(max(0, bit_count - max_sequence), bit_count):
+                bit_list.append({
+                    'time': run['time'] + index * bit_duration,
+                    'bit': run['type']
+                })
+
+        # Output list of the bits we found
+        return bit_list
+
     @staticmethod
     def _parse_bit_list(bit_list: List[dict]) -> List[List[Dict]]:
         """
@@ -488,6 +510,39 @@ class WavAcornFileSearch:
         return byte_list
 
     @staticmethod
+    def _blank_block_info(block_bytes: List[dict]) -> dict:
+        """
+        Create a template data structure to describe an Acorn data block we have found.
+
+        :param block_bytes:
+            The list of bytes which comprise the block
+        :return:
+            A dictionary, with all the metadata fields unpopulated
+        """
+        return {
+            'block_bytes': block_bytes,  # List of bytes of data, each described by a dictionary
+            'block_start_time': block_bytes[0]['time'],  # Start time of the block on the tape (sec)
+            'block_end_time': block_bytes[-1]['time'],  # End time of the block on the tape (sec)
+            'header_pos_start': 0,  # The byte position in the block where the block header starts
+            'header_pos_load_addr': 0,  # The byte position in the block where the load address was found
+            'header_pos_end': 0,  # The byte position in the block where the block header ends
+            'data_pos_start': 0,  # The byte position in the block where the data payload starts
+            'data_pos_end': 0,  # The byte position in the block where the data payload ends
+            'filename': '',  # The filename given in the block header
+            'load_addr': 0,  # The 32-bit load address given in the block header
+            'exec_addr': 0,  # The 32-bit execution address given in the block header
+            'block_number': 0,  # The 16-bit block number given in the block header
+            'data_length': 0,  # The 16-bit number of bytes in the block
+            'block_flag': 0,  # The 8-bit block flags, as given in the header.
+            'is_final_block': False,  # Boolean flag indicating whether this is the last block of a file
+            'next_addr': 0,  # The 32-bit address of the next block, given in the block header
+            'header_crc': 0,  # The header CRC (i.e. checksum) as stated on the tape
+            'data_payload': [],  # The string of bytes that comprise the data payload
+            'data_crc': 0,  # The data CRC (i.e. checksum) as stated on the tape
+            'error': ''  # String message indicating any errors we encountered
+        }
+
+    @staticmethod
     def _create_block_list(byte_list: List[List[Dict]]) -> List[dict]:
         """
         Turn a stream of bytes recovered from the audio stream into a list of Acorn data blocks. An Acorn data block
@@ -508,28 +563,8 @@ class WavAcornFileSearch:
             if len(block_bytes) < 3:
                 continue
 
-            # Create template data structure to describe the Acorn data block we have found
-            block_info: dict = {
-                'block_bytes': block_bytes,  # List of bytes of data, each described by a dictionary
-                'block_start_time': block_bytes[0]['time'],  # Start time of the block on the tape (sec)
-                'block_end_time': block_bytes[-1]['time'],  # End time of the block on the tape (sec)
-                'header_pos_start': 0,  # The byte position in the block where the block header starts
-                'header_pos_load_addr': 0,  # The byte position in the block where the load address was found
-                'header_pos_end': 0,  # The byte position in the block where the block header ends
-                'data_pos_start': 0,  # The byte position in the block where the data payload starts
-                'data_pos_end': 0,  # The byte position in the block where the data payload ends
-                'filename': '',  # The filename given in the block header
-                'load_addr': 0,  # The 32-bit load address given in the block header
-                'exec_addr': 0,  # The 32-bit execution address given in the block header
-                'block_number': 0,  # The 16-bit block number given in the block header
-                'data_length': 0,  # The 16-bit number of bytes in the block
-                'block_flag': 0,  # The 8-bit block flags, as given in the header.
-                'next_addr': 0,  # The 32-bit address of the next block, given in the block header
-                'header_crc': 0,  # The header CRC (i.e. checksum) as stated on the tape
-                'data_payload': [],  # The string of bytes that comprise the data payload
-                'data_crc': 0,  # The data CRC (i.e. checksum) as stated on the tape
-                'error': ''  # String message indicating any errors we encountered
-            }
+            # Create data structure to describe the Acorn data block we have found
+            block_info: dict = WavAcornFileSearch._blank_block_info(block_bytes=block_bytes)
             block_list.append(block_info)
 
             # Check header has enough bytes, and starts with the magic byte &2A
@@ -560,7 +595,7 @@ class WavAcornFileSearch:
 
             # Read all the fields from the header
             # This assumes the header format used by the BBC Micro, also used by the Acorn Electron and BBC Master
-            # If you want to read Acorn Atom tapes, you'll need to change these lines
+            # Acorn Atom tapes are read by <_create_block_list_atom>
             l: int = block_info['header_pos_load_addr']
             read_int: Callable = WavAcornFileSearch._read_int_from_bytes
             block_info['load_addr'] = read_int(input_bytes=block_bytes, start=l, byte_count=4)
@@ -568,6 +603,7 @@ class WavAcornFileSearch:
             block_info['block_number'] = read_int(input_bytes=block_bytes, start=l + 8, byte_count=2)
             block_info['data_length'] = read_int(input_bytes=block_bytes, start=l + 10, byte_count=2)
             block_info['block_flag'] = read_int(input_bytes=block_bytes, start=l + 12, byte_count=1)
+            block_info['is_final_block'] = bool(block_info['block_flag'] & 0x80)
             block_info['next_addr'] = read_int(input_bytes=block_bytes, start=l + 13, byte_count=4)
             block_info['header_crc'] = read_int(input_bytes=block_bytes, start=l + 17, byte_count=2)
 
@@ -602,6 +638,105 @@ class WavAcornFileSearch:
             if calculated_data_crc != block_info['data_crc']:
                 block_info['error'] = "Data CRC fail: computed {:04X}; tape says {:04X}".format(
                     calculated_data_crc, block_info['data_crc'])
+                continue
+
+        # Output list of Acorn data blocks
+        return block_list
+
+    @staticmethod
+    def _create_block_list_atom(byte_list: List[List[Dict]]) -> List[dict]:
+        """
+        Turn a stream of bytes recovered from the audio stream into a list of Acorn Atom data blocks. An Atom data block
+        contains a header, a short period of header tone, up to 256 bytes of data, and a checksum. The header tone in
+        the middle means that the header and the data are found in separate contiguous blocks of bytes.
+
+        :param byte_list:
+            Stream of bytes to extract block information from
+        :return:
+            A dictionary describing the Acorn data blocks that we recovered, in the same format as returned by
+            <_create_block_list>
+        """
+        # Atom blocks start with this string of four synchronisation bytes
+        sync_bytes: List[int] = [0x2A] * 4
+
+        # Atom filenames are terminated by this byte
+        filename_terminator: int = 0x0D
+
+        # Create a list of Acorn data blocks
+        block_list: List[dict] = []
+
+        # Loop over each contiguous block of bytes we recovered
+        position: int = 0
+        while position < len(byte_list):
+            block_bytes: List[dict] = byte_list[position]
+            position += 1
+
+            # Check this block has at least some bytes
+            if len(block_bytes) < 3:
+                continue
+
+            # Create data structure to describe the Acorn data block we have found
+            block_info: dict = WavAcornFileSearch._blank_block_info(block_bytes=block_bytes)
+            block_list.append(block_info)
+
+            # Check header starts with the synchronisation bytes
+            byte_values: List[int] = [item['byte'] for item in block_bytes]
+            if byte_values[0:4] != sync_bytes:
+                block_info['error'] = "Wrong start bytes"
+                continue
+
+            # Check header has enough bytes
+            if filename_terminator not in byte_values:
+                block_info['error'] = "Header truncated ({:d} bytes)".format(len(block_bytes))
+                continue
+            l: int = byte_values.index(filename_terminator) + 1
+            if len(block_bytes) < l + 8:
+                block_info['error'] = "Header truncated ({:d} bytes)".format(len(block_bytes))
+                continue
+
+            # Extract filename from the header
+            block_info['filename'] = "".join([ascii[char_byte] for char_byte in byte_values[4:l - 1]])
+            block_info['header_pos_start'] = 4
+            block_info['header_pos_load_addr'] = l + 6
+            block_info['header_pos_end'] = l + 8
+
+            # Read all the fields from the header. Unlike the BBC Micro, integers have the most significant byte first.
+            block_info['block_flag'] = byte_values[l]
+            block_info['block_number'] = byte_values[l + 1] * 256 + byte_values[l + 2]
+            block_info['exec_addr'] = byte_values[l + 4] * 256 + byte_values[l + 5]
+            block_info['load_addr'] = byte_values[l + 6] * 256 + byte_values[l + 7]
+
+            # Bit 7 of the block flag is clear in the final block of a file; bit 6 is set if the block contains data
+            block_info['is_final_block'] = not (block_info['block_flag'] & 0x80)
+            if block_info['block_flag'] & 0x40:
+                block_info['data_length'] = byte_values[l + 3] + 1
+
+            # The data payload, followed by a one-byte checksum, is in the next contiguous block of bytes
+            block_info['data_pos_start'] = block_info['header_pos_end']
+            block_info['data_pos_end'] = block_info['data_pos_start'] + block_info['data_length']
+            block_expected_length: int = block_info['data_pos_end'] + 1
+            if (len(block_bytes) < block_expected_length and position < len(byte_list) and
+                    [item['byte'] for item in byte_list[position][0:4]] != sync_bytes):
+                block_bytes = block_bytes + byte_list[position]
+                block_info['block_bytes'] = block_bytes
+                block_info['block_end_time'] = block_bytes[-1]['time']
+                position += 1
+
+            # Check block length matches the number of bytes the header told us to expect
+            if len(block_bytes) != block_expected_length:
+                block_info['error'] = "Expected {:04X} bytes; got {:04X} bytes".format(block_expected_length,
+                                                                                       len(block_bytes))
+                continue
+
+            # Add data payload to the dictionary describing this Acorn data block
+            block_info['data_payload'] = block_bytes[block_info['data_pos_start']:block_info['data_pos_end']]
+
+            # Check the checksum, which is the sum of all the bytes in the header and the data payload
+            block_info['data_crc'] = block_bytes[block_info['data_pos_end']]['byte']
+            calculated_checksum: int = sum([item['byte'] for item in block_bytes[:block_info['data_pos_end']]]) & 0xFF
+            if calculated_checksum != block_info['data_crc']:
+                block_info['error'] = "Checksum fail: computed {:02X}; tape says {:02X}".format(
+                    calculated_checksum, block_info['data_crc'])
                 continue
 
         # Output list of Acorn data blocks
@@ -722,8 +857,8 @@ class WavAcornFileSearch:
                 None
             """
             if current_file_info['filename'] is not None:
-                # Bit 7 of the "block flag" byte should be set in the header of the final block of a file
-                final_block_flag: int = current_file_info['final_block']['block_flag'] & 0x80
+                # Did the header of the last block we found indicate that it was the final block of the file?
+                final_block_flag: bool = current_file_info['final_block']['is_final_block']
 
                 # A file is deemed OK if the first block is 00, the last block is flagged, and no blocks are missing
                 is_ok: bool = ((not current_file_info['missed_blocks']) and
@@ -793,7 +928,7 @@ class WavAcornFileSearch:
                 if block['error']:
                     current_file_info['error_blocks'].append(block['block_number'])
             # If the end-of-file block flag is set, then we've finished reading the file, so append it to the output
-            if current_file_info['final_block'] is not None and (current_file_info['final_block']['block_flag'] & 0x80):
+            if current_file_info['final_block'] is not None and current_file_info['final_block']['is_final_block']:
                 populate_current_file_status_message()
                 output.append(current_file_info)
                 current_file_info = copy.deepcopy(blank_file_descriptor)
@@ -865,14 +1000,6 @@ class WavAcornFileSearch:
         file_info: dict
         for file_info in file_list:
             if file_info['filename'] is not None:
-                # Make an indication of which configurations recovered this file
-                config_indicator: str = ""
-                for config_id in range(len(self.all_configs)):
-                    if config_id in file_info['config_ids']:
-                        config_indicator += "ABCDEFGH"[config_id]
-                    else:
-                        config_indicator += "-"
-
                 # Write output line
                 output += (
                     "[{:10.5f}] [{:10.5f}] [{:5s}] [{:10s}] {:04X} {:08X} {:08X} {:08X} [{:8s}] {:s}\n".format(
@@ -883,7 +1010,7 @@ class WavAcornFileSearch:
                         file_info['first_block']['load_addr'],
                         file_info['first_block']['exec_addr'],
                         file_info['first_block']['next_addr'],
-                        config_indicator,
+                        config_indicator(config_ids=file_info['config_ids'], config_count=len(self.all_configs)),
                         file_info['message']
                     ))
 
@@ -904,7 +1031,7 @@ class WavAcornFileSearch:
             logging.info("Writing empty .uef file. Did you call <self.search_wav_file> first to parse the tape?")
 
         # Build UEF file
-        uef_writer: UefFileBuilder = UefFileBuilder()
+        uef_writer: UefFileBuilder = UefFileBuilder(machine=self.machine, baud_rate=self.baud_rate)
 
         # Add data blocks
         current_time: float = 0  # seconds
@@ -920,7 +1047,13 @@ class WavAcornFileSearch:
             uef_writer.add_header_tone(duration=header_duration)
 
             # Add contents of block
-            uef_writer.add_data_chunk(byte_list=block['block_bytes'])
+            if self.machine == 'atom' and 0 < block['header_pos_end'] < len(block['block_bytes']):
+                # Atom tapes have a short period of header tone between the block header and its data payload
+                uef_writer.add_data_chunk(byte_list=block['block_bytes'][:block['header_pos_end']])
+                uef_writer.add_header_tone(duration=0.5)
+                uef_writer.add_data_chunk(byte_list=block['block_bytes'][block['header_pos_end']:])
+            else:
+                uef_writer.add_data_chunk(byte_list=block['block_bytes'])
 
             # Update time
             current_time = block['block_end_time']
@@ -989,6 +1122,16 @@ if __name__ == "__main__":
                         type=str,
                         dest="output_uef_file",
                         help="Filename for UEF file containing the contents of the tape")
+    parser.add_argument('--machine',
+                        default="bbc",
+                        type=str, choices=('bbc', 'atom'),
+                        dest="machine",
+                        help="Machine that the tape is targeted for (use 'bbc' for the Acorn Electron and BBC Master)")
+    parser.add_argument('--baud-rate',
+                        default=None,
+                        type=int, choices=(300, 1200),
+                        dest="baud_rate",
+                        help="Baud rate of the tape (default: 1200 for the BBC Micro; 300 for the Acorn Atom)")
     parser.add_argument('--debug',
                         action='store_true',
                         dest="debug",
@@ -1002,15 +1145,13 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     # Set up a logging object
-    logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO,
-                        stream=sys.stdout,
-                        format='[%(asctime)s] %(levelname)s:%(filename)s:%(message)s',
-                        datefmt='%d/%m/%Y %H:%M:%S')
+    configure_logging(level=logging.DEBUG if args.debug else logging.INFO)
     # logging.debug(__doc__.strip())
 
     # Open input audio file
     processor: WavAcornFileSearch = WavAcornFileSearch(input_filename=args.input_filename,
-                                                       relative_speed=args.relative_speed)
+                                                       relative_speed=args.relative_speed,
+                                                       machine=args.machine, baud_rate=args.baud_rate)
 
     # Search for Acorn files
     file_list: List[dict] = processor.search_wav_file()

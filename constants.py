@@ -1,9 +1,10 @@
 # constants.py
 # -*- coding: utf-8 -*-
 #
-# The Python script in this file contains ASCII and Commodore BASIC lookup tables.
+# The Python script in this file contains ASCII, Commodore BASIC and Sinclair
+# BASIC lookup tables.
 #
-# Copyright (C) 2022-2026 Dominic Ford <https://dcford.org.uk/>
+# Copyright (C) 2022-2027 Dominic Ford <https://dcford.org.uk/>
 #
 # This code is free software; you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
@@ -17,16 +18,18 @@
 # ----------------------------------------------------------------------------
 
 """
-This file contains lookup tables for the character sets used by Acorn and Commodore computers, as well
-as the BASIC tokens used by Commodore BASIC.
+This file contains lookup tables for the character sets used by Acorn, Commodore and Sinclair computers, as
+well as the BASIC tokens used by Commodore BASIC and Sinclair BASIC.
 
 References:
 
 https://www.c64-wiki.com/wiki/BASIC_token
 https://en.wikipedia.org/wiki/PETSCII#Commodore_64_control_characters
+https://en.wikipedia.org/wiki/ZX_Spectrum_character_set
+Sinclair ZX Spectrum BASIC Programming manual, appendix A
 """
 
-from typing import Dict
+from typing import Dict, Tuple
 
 # Commodore display-code lookup table
 cbm_display_codes: str = r"""@ABCDEFGHIJKLMNOPQRSTUVWXYZ[£].. !"#$%&'()*+,-./0123456789:;<=>?""" \
@@ -195,4 +198,115 @@ commodore_basic_tokens: Dict[int, str] = {
     0xFB: "USING",
     0xFC: "UNTIL",
     0xFD: "WHILE"
+}
+
+# ZX Spectrum character set lookup table (excluding BASIC tokens and user-defined graphics)
+spectrum_chars: str = r"""................................ !"#$%&'()*+,-./0123456789:;<=>?""" \
+                      r"""@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]↑_£abcdefghijklmnopqrstuvwxyz{|}~©""" \
+                      r""" ▝▘▀▗▐▚▜▖▞▌▛▄▟▙█................................................""" \
+                      r"""................................................................"""
+
+# ZX Spectrum control characters - tuples of (name, number of bytes of parameters that follow)
+spectrum_ctrl: Dict[int, Tuple[str, int]] = {
+    0x6: ("comma", 0), 0x8: ("cursor left", 0), 0x9: ("cursor right", 0),
+    0x10: ("ink", 1), 0x11: ("paper", 1), 0x12: ("flash", 1), 0x13: ("bright", 1), 0x14: ("inverse", 1),
+    0x15: ("over", 1), 0x16: ("at", 2), 0x17: ("tab", 2),
+}
+
+# ZX Spectrum BASIC tokens. The first two were only added in the 128K machines; 48K machines use these characters for
+# user-defined graphics.
+spectrum_basic_tokens: Dict[int, str] = {
+    0xA3: "SPECTRUM",
+    0xA4: "PLAY",
+    0xA5: "RND",
+    0xA6: "INKEY$",
+    0xA7: "PI",
+    0xA8: "FN",
+    0xA9: "POINT",
+    0xAA: "SCREEN$",
+    0xAB: "ATTR",
+    0xAC: "AT",
+    0xAD: "TAB",
+    0xAE: "VAL$",
+    0xAF: "CODE",
+    0xB0: "VAL",
+    0xB1: "LEN",
+    0xB2: "SIN",
+    0xB3: "COS",
+    0xB4: "TAN",
+    0xB5: "ASN",
+    0xB6: "ACS",
+    0xB7: "ATN",
+    0xB8: "LN",
+    0xB9: "EXP",
+    0xBA: "INT",
+    0xBB: "SQR",
+    0xBC: "SGN",
+    0xBD: "ABS",
+    0xBE: "PEEK",
+    0xBF: "IN",
+    0xC0: "USR",
+    0xC1: "STR$",
+    0xC2: "CHR$",
+    0xC3: "NOT",
+    0xC4: "BIN",
+    0xC5: "OR",
+    0xC6: "AND",
+    0xC7: "<=",
+    0xC8: ">=",
+    0xC9: "<>",
+    0xCA: "LINE",
+    0xCB: "THEN",
+    0xCC: "TO",
+    0xCD: "STEP",
+    0xCE: "DEF FN",
+    0xCF: "CAT",
+    0xD0: "FORMAT",
+    0xD1: "MOVE",
+    0xD2: "ERASE",
+    0xD3: "OPEN #",
+    0xD4: "CLOSE #",
+    0xD5: "MERGE",
+    0xD6: "VERIFY",
+    0xD7: "BEEP",
+    0xD8: "CIRCLE",
+    0xD9: "INK",
+    0xDA: "PAPER",
+    0xDB: "FLASH",
+    0xDC: "BRIGHT",
+    0xDD: "INVERSE",
+    0xDE: "OVER",
+    0xDF: "OUT",
+    0xE0: "LPRINT",
+    0xE1: "LLIST",
+    0xE2: "STOP",
+    0xE3: "READ",
+    0xE4: "DATA",
+    0xE5: "RESTORE",
+    0xE6: "NEW",
+    0xE7: "BORDER",
+    0xE8: "CONTINUE",
+    0xE9: "DIM",
+    0xEA: "REM",
+    0xEB: "FOR",
+    0xEC: "GO TO",
+    0xED: "GO SUB",
+    0xEE: "INPUT",
+    0xEF: "LOAD",
+    0xF0: "LIST",
+    0xF1: "LET",
+    0xF2: "PAUSE",
+    0xF3: "NEXT",
+    0xF4: "POKE",
+    0xF5: "PRINT",
+    0xF6: "PLOT",
+    0xF7: "RUN",
+    0xF8: "SAVE",
+    0xF9: "RANDOMIZE",
+    0xFA: "IF",
+    0xFB: "CLS",
+    0xFC: "DRAW",
+    0xFD: "CLEAR",
+    0xFE: "RETURN",
+    0xFF: "COPY"
 }

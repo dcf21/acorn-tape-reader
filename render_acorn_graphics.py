@@ -5,7 +5,7 @@
 # The Python script in this file renders a graphical representation of files
 # containing Acorn screen memory.
 #
-# Copyright (C) 2022-2026 Dominic Ford <https://dcford.org.uk/>
+# Copyright (C) 2022-2027 Dominic Ford <https://dcford.org.uk/>
 #
 # This code is free software; you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
@@ -25,11 +25,15 @@ Render a graphical representation of files containing Acorn screen memory.
 
 import argparse
 import logging
-import sys
+import numpy as np
 
 from math import ceil, floor
 from PIL import Image
 from typing import Dict, List, Tuple, Union
+
+from render_graphics_utilities import save_compact_png
+
+from archive_helpers.logging_config import configure_logging
 
 # List of the BBC Micro's screen modes
 acorn_screen_modes: Dict[int, Dict[str, int]] = {
@@ -152,16 +156,13 @@ def create_image_from_bytes(byte_list: Union[bytes, bytearray], output: str, scr
                                        palette[accumulators[pixels_per_byte - 1 - x_pixel]])
 
     # Save the final image
-    map_image.save(output, "PNG")
+    save_compact_png(image=np.asarray(map_image), output=output)
 
 
 # Do it right away if we're run as a script
 if __name__ == "__main__":
     # Set up a logging object
-    logging.basicConfig(level=logging.INFO,
-                        stream=sys.stdout,
-                        format='[%(asctime)s] %(levelname)s:%(filename)s:%(message)s',
-                        datefmt='%d/%m/%Y %H:%M:%S')
+    configure_logging()
     logging.debug(__doc__.strip())
 
     # Read input parameters

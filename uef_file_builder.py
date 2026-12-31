@@ -3,7 +3,7 @@
 #
 # The Python script in this file produces UEF representations of Acorn tapes.
 #
-# Copyright (C) 2022-2026 Dominic Ford <https://dcford.org.uk/>
+# Copyright (C) 2022-2027 Dominic Ford <https://dcford.org.uk/>
 #
 # This code is free software; you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
@@ -18,6 +18,8 @@
 
 """
 Compile and write UEF files used by Acorn emulators such as BeebEm and JSBeeb.
+
+Reference: http://electrem.emuunlim.com/UEFSpecs.html
 """
 
 import gzip
@@ -28,15 +30,23 @@ class UefFileBuilder:
     Class to compile and write UEF files used by Acorn emulators such as BeebEm and JSBeeb.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, machine: str = 'bbc', baud_rate: int = 1200) -> None:
         """
         Class to compile and write UEF files used by Acorn emulators such as BeebEm and JSBeeb.
+
+        :param machine:
+            The machine that the tape is targeted for. Options: bbc, atom.
+        :param baud_rate:
+            The baud rate of the data on the tape, either 300 or 1200.
         """
+
+        # The machine that the tape is targeted for
+        self.machine: str = machine
 
         # First compile output into a buffer
         self.output: bytearray = bytearray()
 
-        # Baud rate (used to convert time intervals into baud units)
+        # Baud rate used to convert time intervals into baud units. This is always 1200, even for data at 300 baud.
         self.baud_rate: float = 1200
 
         # Write file header
@@ -48,6 +58,17 @@ class UefFileBuilder:
         origin_string: str = "acorn-tape-reader <https://github.com/dcf21/acorn-tape-reader>\0"
         self._write_chunk_header(chunk_type=0, length=len(origin_string))
         self.output.extend(origin_string.encode("ascii"))
+
+        # Specify the target machine, if this is an Acorn Atom tape
+        if self.machine == 'atom':
+            self._write_chunk_header(chunk_type=0x5, length=1)
+            self.output.append(0x40)
+
+        # Specify the baud rate, if it is not the default
+        if baud_rate != 1200:
+            self._write_chunk_header(chunk_type=0x117, length=2)
+            self.output.append(baud_rate & 0xFF)
+            self.output.append((baud_rate >> 8) & 0xFF)
 
     def write_to_file(self, filename: str) -> None:
         """
@@ -143,8 +164,13 @@ class UefFileBuilder:
             None
         """
 
-        # Chunk type &0112
-        self._write_chunk_header(chunk_type=0x100, length=len(byte_list))
+        if self.machine == 'atom':
+            # Chunk type &0104 - bytes have 8 data bits, no parity, and 1 stop bit followed by an extra short wave (-1)
+            self._write_chunk_header(chunk_type=0x104, length=3 + len(byte_list))
+            self.output.extend([8, ord('N'), 0xFF])
+        else:
+            # Chunk type &0100
+            self._write_chunk_header(chunk_type=0x100, length=len(byte_list))
 
         # Add each byte in turn
         for item in byte_list:

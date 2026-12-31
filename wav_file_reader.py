@@ -4,7 +4,7 @@
 # The Python script in this file provides a utility class for extracting files
 # from WAV recordings containing the audio of tapes recorded by 8-bit computers.
 #
-# Copyright (C) 2022-2026 Dominic Ford <https://dcford.org.uk/>
+# Copyright (C) 2022-2027 Dominic Ford <https://dcford.org.uk/>
 #
 # This code is free software; you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
@@ -339,6 +339,25 @@ class WavFileReader:
 
         # Return list of time points in wav file where there is a peak
         return peak_times
+
+    def fetch_wave_cycle_times(self, phase: int, bracket_window: int) -> List[float]:
+        """
+        Extract a list of the start times of all the wave cycles on the tape, measuring the start of each cycle at a
+        particular phase position in the wave cycle.
+
+        :param phase:
+            The phase position in the wave cycle, in degrees, at which to measure the start of each cycle. Must be
+            either 0 (downward zero crossings), 90 (wave peaks), 180 (upward zero crossings) or 270 (wave troughs).
+        :param bracket_window:
+            The width of the window used to search for wave peaks and troughs, in samples.
+        :return:
+            List[float] of the start times of the wave cycles, in seconds
+        """
+        assert phase in (0, 90, 180, 270)
+
+        if phase in (0, 180):
+            return self.fetch_zero_crossing_times(invert_wave=(phase == 180))
+        return self.fetch_wave_peak_times(bracket_window=bracket_window, invert_wave=(phase == 270))
 
     @staticmethod
     def fetch_pulse_list(input_events: List) -> List[dict]:
