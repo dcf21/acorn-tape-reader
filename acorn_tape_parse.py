@@ -970,7 +970,7 @@ class WavAcornFileSearch:
                                   )
 
             # Turn dots into "_dot_", since we can't save files called "." or ".."
-            output_file: str = re.sub(r'\.', '_dot_', os.path.join(output_dir, filename_safe))
+            output_file: str = os.path.join(output_dir, re.sub(r'\.', '_dot_', filename_safe))
 
             # Create a copy of the file we read
             with open(output_file, "wb") as file_handle:
