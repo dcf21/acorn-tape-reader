@@ -1,5 +1,20 @@
 # -*- coding: utf-8 -*-
 # render_graphics_utilities.py
+#
+# Utilities for drawing graphics stored in the formats of 8-bit computers.
+#
+# Copyright (C) 2026-2027 Dominic Ford <https://dcford.org.uk/>
+#
+# This code is free software; you can redistribute it and/or modify it under
+# the terms of the GNU General Public License as published by the Free Software
+# Foundation; either version 3 of the License, or (at your option) any later
+# version.
+#
+# You should have received a copy of the GNU General Public License along with
+# this file; if not, write to the Free Software Foundation, Inc., 51 Franklin
+# Street, Fifth Floor, Boston, MA  02110-1301, USA
+
+# ----------------------------------------------------------------------------
 
 """
 Utilities for drawing graphics which are stored in the native formats of 8-bit computers.
